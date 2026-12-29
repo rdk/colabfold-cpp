@@ -194,8 +194,12 @@ inline bool ccdShaped(const std::string& code) {
   return true;
 }
 inline std::optional<std::string> modificationProblem(const Modification& m, const std::string& sequence,
-                                                     const std::vector<std::string>& userCodes = {}) {
+                                                     const std::vector<std::string>& userCodes = {},
+                                                     const std::string& kind = "protein") {
   std::string code = upper(trimWs(m.code));
+  if (kind == "rna" || kind == "dna")
+    for (auto& known : commonModifications())
+      if (code == known.code) return code + " is a modified amino acid, not a base of a " + upper(kind) + " chain";
   if (code.empty()) return "Choose a modification";
   if (!ccdShaped(code) && std::find(userCodes.begin(), userCodes.end(), code) == userCodes.end())
     return "A CCD code is 1-5 letters or digits, like SEP or PTR, or a defined userCCD component";
@@ -770,16 +774,17 @@ inline Job jobFromJson(const std::string& text, std::vector<std::vector<JobTempl
     if (sequence == nullptr || !sequence->isString() || trimWs(sequence->s).empty()) refuse(where + ": no sequence");
     e.userCodes = userCodes;
     if (const Json* mods = body.get("modifications"); !Json::absent(mods)) {
-      if (mods->isArray()) {
-        for (auto& m : mods->a) {
-          const Json* t = Json::absent(m.get("ptmType")) ? m.get("modificationType") : m.get("ptmType");
-          std::string code = ptmCode(t, where, userCodes);
-          const Json* p = Json::absent(m.get("ptmPosition")) ? m.get("basePosition") : m.get("ptmPosition");
-          double position = jsToNumber(Json::absent(p) ? nullptr : p);
-          if (Json::absent(p)) position = NAN;
-          if (!jsIsInteger(position)) refuse(where + ": modification " + code + " has no whole-number position");
-          e.modifications.push_back({code, position});
-        }
+      // (written as an object instead of a list, it was dropped in silence, so a job asking for a phosphoserine
+      //  folded a plain serine. OFold's own reader refuses it, and so does BioEmu2's; templates below says it this way)
+      if (!mods->isArray()) refuse(where + ": modifications is not a list");
+      for (auto& m : mods->a) {
+        const Json* t = Json::absent(m.get("ptmType")) ? m.get("modificationType") : m.get("ptmType");
+        std::string code = ptmCode(t, where, userCodes);
+        const Json* p = Json::absent(m.get("ptmPosition")) ? m.get("basePosition") : m.get("ptmPosition");
+        double position = jsToNumber(Json::absent(p) ? nullptr : p);
+        if (Json::absent(p)) position = NAN;
+        if (!jsIsInteger(position)) refuse(where + ": modification " + code + " has no whole-number position");
+        e.modifications.push_back({code, position});
       }
     }
     for (const char* field : {"unpairedMsaPath", "pairedMsaPath"})

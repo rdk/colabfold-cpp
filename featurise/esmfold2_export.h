@@ -117,7 +117,12 @@ inline Esmfold2Export exportEsmfold2(const Args& args) {
     checkConstraints(request.constraints, "esmfold2", "ESMFold2");
     for (auto& t : request.templates)
       if (t.second.kind == "upload") throw std::runtime_error("ESMFold2 takes no template; this job has one");
-    declaredBonds = esmfold2DeclaredBonds(request, parseJson(text));
+    const Json jobDoc = parseJson(text);
+    const Json& jobBody = jobDoc.isArray() ? jobDoc.a.at(0) : jobDoc;
+    if (const Json* cyclic = jobBody.get("cyclicChains");
+        !Json::absent(cyclic) && (!cyclic->isArray() || !cyclic->a.empty()))
+      throw std::runtime_error("ESMFold2 does not support cyclicChains");
+    declaredBonds = esmfold2DeclaredBonds(request, jobDoc);
     haveJob = true;
     sequence = request.sequence;
     kinds.clear();
